@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Photo & Screenshot App</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; }
+    button { margin: 5px; padding: 10px 20px; }
+    #log { margin-top: 20px; white-space: pre-wrap; border: 1px solid #ccc; padding: 10px; height: 400px; overflow-y: auto; }
+    video { display: block; margin-top: 10px; border: 1px solid #ccc; }
+  </style>
+</head>
+<body>
+  <h1>Photo & Screenshot App</h1>
+
+  <button id="takePhotos">Take 5 Photos</button>
+  <button id="takeScreenshots">Take 5 Screenshots</button>
+  <input id="deleteFilesInput" placeholder="Comma-separated files/folders to delete" style="width:400px"/>
+  <button id="deleteFiles">Delete Files/Folders</button>
+  <button id="uploadFiles">Upload Files/Folders</button>
+
+  <video id="video" width="320" height="240" autoplay></video>
+  <div id="log"></div>
+
+  <script>
+    const { ipcRenderer } = require('electron');
+    const logDiv = document.getElementById('log');
+    const video = document.getElementById('video');
+    const fs = require('fs');
+    const path = require('path');
+
+    function log(msg) {
+      logDiv.textContent += msg + '\n';
+      logDiv.scrollTop = logDiv.scrollHeight;
+      console.log(msg);
+    }
+
+    ipcRenderer.on('log', (event, message) => log(message));
+
+    async function startWebcam() {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      return stream;
+    }
+
+    // Take 5 photos
+    document.getElementById('takePhotos').addEventListener('click', async () => {
+      log('Starting 5 photos...');
+      await startWebcam();
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 240;
+      const ctx = canvas.getContext('2d');
+
+      const photoDir = path.join(__dirname, 'photos');
+      if (!fs.existsSync(photoDir)) fs.mkdirSync(photoDir);
+
+      for (let i = 1; i <= 5; i++) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const dataURL = canvas.toDataURL('image/png');
+        const buffer = Buffer.from(dataURL.split(',')[1], 'base64');
+        const filePath = path.join(photoDir, `photo_${i}.png`);
+        fs.writeFileSync(filePath, buffer);
+        log(`Photo saved: ${filePath}`);
+        await new Promise(r => setTimeout(r, 500));
+      }
+      log('All photos completed!');
+    });
+
+    // Take 5 screenshots
+    document.getElementById('takeScreenshots').addEventListener('click', async () => {
+      log('Starting 5 screenshots...');
+      await ipcRenderer.invoke('take-screenshots');
+    });
+
+    // Delete files/folders
+    document.getElementById('deleteFiles').addEventListener('click', async () => {
+      const files = document.getElementById('deleteFilesInput').value.split(',').map(f => f.trim()).filter(Boolean);
+      if (!files.length) return log('No files/folders specified');
+      log(`Deleting: ${files.join(', ')}`);
+      await ipcRenderer.invoke('delete-files', files);
+    });
+
+    // Upload files/folders
+    document.getElementById('uploadFiles').addEventListener('click', async () => {
+      const files = await ipcRenderer.invoke('upload-files');
+      if (files && files.length) log(`Uploaded ${files.length} items`);
+    });
+  </script>
+</body>
+</html>
